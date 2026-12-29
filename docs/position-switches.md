@@ -28,14 +28,30 @@ can easily predate a position change.
 | A | unknown | unknown | pending | pending | unknown | unverified |
 | B | unknown | unknown | pending | pending | unknown | unverified |
 
+## First observations (2026-12-30)
+
+Both devices returned HOME_S=0, STOP_S=1, COVER_S=0 and PIR_S=0 in
+MS_GET_DIAGNOSE. One was waiting for clumping, the other in standby.
+These are integer samples, not verified boolean semantics.
+
+Capture is off by default. For a test installation, create a private
+.magicscoop-capture directory in the HA configuration directory and an
+empty armed file inside before loading the integration. The started file's
+mtime anchors a 48-hour window across restarts. Each coordinator session
+writes a separate fields-*.jsonl file (32 MiB limit per file). Unit numbers
+are ranks in the sorted device list, not permanent IDs. Timestamps are Unix
+seconds at receipt. Rows contain field types, reviewed measurements and
+binary numeric readings; other values are omitted but changes are flagged.
+Private-looking names, deep nesting and large arrays are filtered. Files
+are not automatically deleted. Do not publish raw captures.
+
 ## Draft follow-up for issue #1 (not posted)
 
 Thanks again for sharing this integration. I traced the current diagnostic
-mapping to RSSI, DC, TOF_P, ROTATE_A and ROTATE_S. I haven't yet confirmed
-whether either physical position switch is reported over MQTT. Do you know
-if the app's diagnostic view uses a separate command? I can compare two
-units and contribute a read-only mapping once the field names and polarity
-are verified.
+mapping to RSSI, DC, TOF_P, ROTATE_A and ROTATE_S. Two units also report
+HOME_S, STOP_S, COVER_S and PIR_S in MS_GET_DIAGNOSE. Do you have a
+reference for their polarity? I can compare them with the app and contribute
+a read-only mapping once verified.
 
 ## Proposed PR acceptance checks
 
