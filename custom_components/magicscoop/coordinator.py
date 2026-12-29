@@ -18,6 +18,7 @@ from .const import (
     topic_sub_device,
 )
 from .mqtt_client import MagicScoopMQTT, MagicScoopTimeout
+from .field_capture import FieldCapture
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,6 +46,7 @@ class MagicScoopCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):
         self._mqtt: MagicScoopMQTT | None = None
         self._client: MagicScoopClient | None = None
         self._poll_count = 0
+        self._capture = None
 
     @property
     def client(self) -> MagicScoopClient:
@@ -57,6 +59,13 @@ class MagicScoopCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):
     async def async_init(self) -> None:
         """Connect, login, subscribe and seed state before first refresh."""
         from .api import generate_cid
+
+        try:
+            self._capture = await self.hass.async_add_executor_job(
+                FieldCapture.open, self.hass.config.config_dir
+            )
+        except Exception:
+            _LOGGER.warning("MagicScoop field capture could not start")
 
         self._mqtt = MagicScoopMQTT(self.hass, entry_cid(self.entry) or generate_cid())
         self._mqtt.message_callback = self._handle_message
@@ -126,6 +135,12 @@ class MagicScoopCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):
             return
         dno = int(dno)
         cmd = data.get("CMD", "")
+        if self._capture is not None:
+            try:
+                self._capture.observe(self.hass, self.devices, dno, cmd, payload)
+            except Exception:
+                self._capture.stop()
+                self._capture = None
         if cmd == "MS_CURRENT_STATUS":
             self.status[dno] = payload
         elif cmd == "MS_GET_SETTINGS":
