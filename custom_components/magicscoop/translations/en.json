@@ -124,6 +124,10 @@
       "dc": {
         "name": "Motor current"
       },
+      "home_s": {"name": "HOME_S (raw)"},
+      "stop_s": {"name": "STOP_S (raw)"},
+      "cover_s": {"name": "COVER_S (raw)"},
+      "pir_s": {"name": "PIR_S (raw)"},
       "tof_position": {
         "name": "ToF position"
       },

@@ -1,7 +1,9 @@
 """DataUpdateCoordinator: one MQTT connection per account + device state."""
 from __future__ import annotations
 
+import asyncio
 import logging
+from time import monotonic
 from datetime import timedelta
 from typing import Any
 
@@ -19,6 +21,7 @@ from .const import (
 )
 from .mqtt_client import MagicScoopMQTT, MagicScoopTimeout
 from .field_capture import FieldCapture
+from .diagnostic_sampling import Sampling
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,6 +50,8 @@ class MagicScoopCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):
         self._client: MagicScoopClient | None = None
         self._poll_count = 0
         self._capture = None
+        self.sampling = Sampling()
+        self._sampler = None
 
     @property
     def client(self) -> MagicScoopClient:
@@ -85,8 +90,29 @@ class MagicScoopCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):
 
         # Initial full fetch.
         await self._async_fetch_all()
+        self._sampler = self.hass.async_create_background_task(
+            self._sample_active(), "MagicScoop diagnostic sampler"
+        )
+
+    async def _sample_active(self):
+        # One extra request at a time per account; never block status polling.
+        while True:
+            await asyncio.sleep(2)
+            dno = self.sampling.due()
+            if dno is None or not self.last_update_success:
+                continue
+            try:
+                payload = await self.client.async_get_diagnose(dno)
+                if str(payload.get("DNO")) != str(dno) or "HOME_S" not in payload:
+                    raise ValueError("Unexpected diagnostic reply")
+            except Exception:
+                self.sampling.blocked_until = monotonic() + 600
+                _LOGGER.warning("Extra diagnostics paused for 10 minutes")
 
     async def async_shutdown(self) -> None:
+        if self._sampler is not None:
+            self._sampler.cancel()
+            await asyncio.gather(self._sampler, return_exceptions=True)
         if self._mqtt is not None:
             await self._mqtt.async_stop()
             self._mqtt = None
@@ -143,6 +169,8 @@ class MagicScoopCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):
                 self._capture = None
         if cmd == "MS_CURRENT_STATUS":
             self.status[dno] = payload
+            if dno in self.devices:
+                self.sampling.update(dno, payload)
         elif cmd == "MS_GET_SETTINGS":
             self.settings[dno] = payload.get("SETTINGS", {})
             # keep the non-SETTINGS meta fields alongside
@@ -151,6 +179,7 @@ class MagicScoopCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):
             self.settings[dno]["_CLEANTIMES"] = payload.get("CleanTimes")
         elif cmd == "MS_GET_DIAGNOSE":
             self.diagnose[dno] = payload
+            self.sampling.last_diag[dno] = monotonic()
         else:
             return
         # _handle_message is already scheduled onto the event loop by the

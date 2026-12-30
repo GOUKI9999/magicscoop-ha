@@ -124,6 +124,10 @@
       "dc": {
         "name": "馬達電流"
       },
+      "home_s": {"name": "HOME_S (原始值)"},
+      "stop_s": {"name": "STOP_S (原始值)"},
+      "cover_s": {"name": "COVER_S (原始值)"},
+      "pir_s": {"name": "PIR_S (原始值)"},
       "tof_position": {
         "name": "ToF 位置"
       },

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from time import monotonic
 from typing import Any, Callable
 
 from homeassistant.components.sensor import (
@@ -18,6 +19,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import DEVICE_STATUS, DEVICE_SUB_STATUS, LITTER_VOLUME, DOMAIN
 from .coordinator import MagicScoopCoordinator
 from .entity import MagicScoopEntity
+from .diagnostic_sampling import FIELDS, reading
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,13 @@ def _enum(mapping: dict[int, str]):
 
 
 SENSORS: list[MagicScoopSensorDescription] = [
+    *(MagicScoopSensorDescription(
+        key=field.lower(),
+        translation_key=field.lower(),
+        entity_category=EntityCategory.DIAGNOSTIC,
+        source="diagnose",
+        field=field,
+    ) for field in FIELDS),
     MagicScoopSensorDescription(
         key="status",
         translation_key="status",
@@ -164,10 +173,19 @@ class MagicScoopSensor(MagicScoopEntity, SensorEntity):
         self._attr_unique_id = f"{dno}_{description.key}"
 
     @property
+    def available(self) -> bool:
+        return super().available and (
+            self.entity_description.field not in FIELDS or self.native_value is not None
+        )
+
+    @property
     def native_value(self) -> Any:
         # coordinator.status/settings/diagnose are keyed by DNO first.
         store = getattr(self.coordinator, self.entity_description.source, None) or {}
         payload = store.get(self._dno) or {}
+        if self.entity_description.field in FIELDS:
+            observed = self.coordinator.sampling.last_diag.get(self._dno, float("-inf"))
+            return reading(payload, self.entity_description.field, monotonic() - observed)
         raw = payload.get(self.entity_description.field)
         if raw is None:
             return None
